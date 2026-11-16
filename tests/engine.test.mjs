@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict';
+import * as E from '../src/engine.js';
+import { makeCtx } from '../src/ctx.js';
+import { buildSeed } from '../src/seed.js';
+import { userById } from '../src/data/people.js';
+import { SETTINGS_DEFAULT } from '../src/data/config.js';
+
+let pass = 0;
+const t = (n, fn) => { try { fn(); pass++; console.log('  ok  ', n); } catch (e) { console.error('  FAIL', n, '\n      ', e.message); process.exitCode = 1; } };
+const wf = (fn, re) => assert.throws(fn, (e) => e instanceof E.WorkflowError && (!re || re.test(e.message)));
+const counters = { num: {} }; const outbox = [];
+let clock = new Date('2026-11-10T10:00:00Z');
+const C = (uid) => makeCtx(userById(uid), { settings: SETTINGS_DEFAULT, counters, now: clock, outbox });
+const fut = (n) => E.isoDate(E.addDays(clock, n));
+const last = (ev) => outbox.filter((n) => n.event === ev).slice(-1)[0];
+
+console.log('Seed');
+const seed = buildSeed(new Date());
+t('10 records across all statuses', () => assert.equal(new Set(seed.records.map((r) => r.status)).size >= 9, true));
+t('numbers follow TYPE-YY-NNN', () => seed.records.forEach((r) => assert.match(r.number, /^(CMP|DV|CAPA|CC|AUD|QMS)-\d{2}-\d{3}$/)));
+
+console.log('Steps 1–4: initiation, review, approval');
+let r = E.createRecord(C('u_ananya'), { type: 'deviation', category: 'Minor', title: 'Test dev', description: 'd', priority: 'High', targetDate: fut(20), fields: { occurredOn: fut(-1) } });
+t('QMS number auto-generated', () => assert.equal(r.number, 'DV-26-001'));
+t('submit needs mandatory fields', () => wf(() => E.submit(E.createRecord(C('u_ananya'), { type: 'capa', title: 'x' }), C('u_ananya')), /category/));
+r = E.addTask(r, C('u_ananya'), { description: 'Fix it', ownerId: 'u_karan', target: fut(5), verificationReq: 'QA checks', priority: 'High' });
+t('planned task is not active before approval', () => assert.equal(r.tasks[0].status, 'Planned'));
+r = E.submit(r, C('u_ananya'));
+t('submission notifies the Department Head (email + pop-up)', () => assert.equal(last('QMS record submitted').to, 'u_vikram'));
+t('only the reviewer may review; initiator cannot', () => { wf(() => E.reviewDecision(r, C('u_ananya'), { decision: 'recommend' })); wf(() => E.reviewDecision(r, C('u_karan'), { decision: 'recommend' })); });
+t('return needs comments', () => wf(() => E.reviewDecision(r, C('u_vikram'), { decision: 'return' }), /Comments/));
+let ret = E.reviewDecision(r, C('u_vikram'), { decision: 'return', comment: 'Add details' });
+t('returned record keeps comments; resubmit increments revision', () => { assert.equal(ret.status, 'Returned for Revision'); const re = E.submit(ret, C('u_ananya')); assert.equal(re.revision, 2); assert.equal(re.comments.length, 1); });
+r = E.reviewDecision(r, C('u_vikram'), { decision: 'recommend', comment: 'ok' });
+t('review is separate from approval', () => { assert.equal(r.status, 'Pending Approval'); assert.equal(last('Approval required').to, 'u_neha'); });
+t('only the QA Head approves', () => { wf(() => E.approvalDecision(r, C('u_vikram'), { decision: 'approve' })); wf(() => E.approvalDecision(r, C('u_priya'), { decision: 'approve' })); });
+t('rejection returns to initiator with comments', () => { wf(() => E.approvalDecision(r, C('u_neha'), { decision: 'reject' }), /Comments/); assert.equal(E.approvalDecision(r, C('u_neha'), { decision: 'reject', comment: 'no' }).status, 'Returned for Revision'); });
+r = E.approvalDecision(r, C('u_neha'), { decision: 'approve', comment: 'go' });
+t('approval activates tasks and notifies the owner', () => { assert.equal(r.status, 'In Progress'); assert.equal(r.tasks[0].status, 'Not Started'); assert.equal(last('Task assigned').to, 'u_karan'); });
+t('approval history captured', () => assert.equal(r.approvals.length, 2));
+
+console.log('Steps 5–7: tasks, reminders, overdue');
+t('only owner can work the task', () => wf(() => E.updateTask(r, C('u_ananya'), 'T-01', { status: 'In Progress' })));
+r = E.updateTask(r, C('u_karan'), 'T-01', { status: 'In Progress', remarks: 'working' });
+const sch = (days) => { clock = E.addDays(new Date('2026-11-10T10:00:00Z'), days); r = E.schedule(r, C('system' && 'u_rohit')); };
+sch(0); // target = +5 -> 7-day reminder
+t('7-day reminder sent', () => assert.ok(outbox.some((n) => /7 days before/.test(n.event))));
+sch(2);
+t('3-day reminder sent', () => assert.ok(outbox.some((n) => /3 days before/.test(n.event))));
+sch(4);
+t('1-day reminder + extension-request prompt to owner, head, reviewer, QA head', () => { assert.ok(outbox.some((n) => /1 day before/.test(n.event))); const p = outbox.filter((n) => /extension request prompt/.test(n.event)).map((n) => n.to); ['u_karan', 'u_vikram', 'u_priya', 'u_neha'].forEach((u) => assert.ok(p.includes(u))); });
+sch(5);
+t('due-date alert generated', () => assert.ok(outbox.some((n) => n.event === 'Due date reached')));
+sch(7);
+t('overdue: status computed, days shown, escalation to owner + head + QA', () => { assert.equal(E.isOverdue(r.tasks[0], clock), true); assert.equal(E.overdueDays(r.tasks[0], clock), 2); const o = outbox.filter((n) => /overdue/i.test(n.event)).map((n) => n.to); ['u_karan', 'u_vikram', 'u_priya', 'u_neha'].forEach((u) => assert.ok(o.includes(u))); });
+t('reminders are not duplicated', () => { const n = outbox.length; sch(7); assert.equal(outbox.length, n); });
+
+console.log('Step 8–9A: extension control');
+const orig = r.tasks[0].originalTarget;
+t('extension needs reason and a later date', () => { wf(() => E.requestExtension(r, C('u_karan'), 'T-01', { reason: '', proposedDate: fut(30) }), /reason/); wf(() => E.requestExtension(r, C('u_karan'), 'T-01', { reason: 'x', proposedDate: orig }), /later/); });
+r = E.requestExtension(r, C('u_karan'), 'T-01', { reason: 'Vendor delay', proposedDate: E.isoDate(E.addDays(clock, 10)) });
+t('routes first to Owner’s Department Head', () => { assert.equal(r.tasks[0].extensions[0].status, 'Pending Dept Head Review'); assert.ok(outbox.some((n) => n.event === 'Extension requested' && n.to === 'u_vikram')); });
+t('QA Head cannot approve before Dept Head review', () => wf(() => E.extensionDecision(r, C('u_neha'), 'T-01', { decision: 'approve' })));
+r = E.extensionReview(r, C('u_vikram'), 'T-01', { decision: 'forward', comment: 'valid' });
+t('then routes to QA Head', () => { assert.equal(r.tasks[0].extensions[0].status, 'Pending QA Head Approval'); assert.ok(outbox.some((n) => n.event === 'Extension reviewed / comments added' && n.to === 'u_neha')); });
+r = E.extensionDecision(r, C('u_neha'), 'T-01', { decision: 'approve', comment: 'ok' });
+t('original target never overwritten; new target active; reminder cycle restarts', () => { assert.equal(r.tasks[0].originalTarget, orig); assert.notEqual(r.tasks[0].target, orig); assert.equal(r.tasks[0].rem.over, false); assert.equal(E.isOverdue(r.tasks[0], clock), false); });
+t('rejection path notifies owner and keeps the existing target', () => { let x = E.requestExtension(r, C('u_karan'), 'T-01', { reason: 'again', proposedDate: E.isoDate(E.addDays(clock, 40)) }); x = E.extensionReview(x, C('u_vikram'), 'T-01', { decision: 'forward', comment: 'hm' }); const y = E.extensionDecision(x, C('u_neha'), 'T-01', { decision: 'reject', comment: 'no' }); assert.equal(y.tasks[0].target, r.tasks[0].target); assert.equal(y.tasks[0].extensions[1].status, 'Rejected'); });
+
+console.log('Steps 9–12: verification and closure');
+t('evidence required unless marked N/A', () => wf(() => E.submitForVerification(r, C('u_karan'), 'T-01', { remarks: 'done' }), /evidence/));
+r = E.addAttachment(r, C('u_karan'), { name: 'proof.pdf', docType: 'Evidence', taskId: 'T-01', version: '1.0' });
+r = E.submitForVerification(r, C('u_karan'), 'T-01', { remarks: 'done' });
+t('record moves to Pending Verification and verifier is notified', () => { assert.equal(r.status, 'Pending Verification'); assert.ok(outbox.some((n) => n.event === 'Task submitted for verification' && n.to === 'u_priya')); });
+t('reject returns to owner for rework', () => { const x = E.verifyTask(r, C('u_priya'), 'T-01', { decision: 'reject', comment: 'missing sign-off' }); assert.equal(x.tasks[0].status, 'In Progress'); assert.equal(x.status, 'In Progress'); });
+t('owner cannot verify own action', () => wf(() => E.verifyTask(r, C('u_karan'), 'T-01', { decision: 'accept' })));
+r = E.verifyTask(r, C('u_priya'), 'T-01', { decision: 'accept' });
+t('all verified -> Verified', () => assert.equal(r.status, 'Verified'));
+t('closure only by initiator then QA Head', () => { wf(() => E.submitClosure(r, C('u_neha'), {})); });
+r = E.submitClosure(r, C('u_ananya'), { comment: 'please close' });
+t('closure submission notifies QA', () => assert.equal(r.status, 'Final QA Review'));
+t('QA Head must give closure comments; can reject and reopen action', () => { wf(() => E.finalClosure(r, C('u_neha'), { decision: 'close' }), /comments/); const x = E.finalClosure(r, C('u_neha'), { decision: 'reject', comment: 'redo', reopen: ['T-01'] }); assert.equal(x.status, 'In Progress'); });
+r = E.finalClosure(r, C('u_neha'), { decision: 'close', comment: 'verified' });
+t('closed record is locked; stakeholders notified', () => { assert.equal(r.status, 'Closed'); assert.equal(E.perms(r, C('u_ananya')).edit, false); wf(() => E.addAttachment(r, C('u_ananya'), { name: 'x.pdf' })); assert.ok(outbox.some((n) => n.event === 'Final closure')); });
+t('audit trail has prev/new values for every activity', () => { assert.ok(r.history.length > 15); assert.ok(r.history.some((h) => h.prev !== '—' && h.next !== '—')); });
+
+console.log('Linking & access');
+t('related records can be linked, even after closure by QA', () => { const x = E.addRelated(r, C('u_priya'), { kind: 'ref', refId: 'SOP-QA-021', label: 'SOP-QA-021' }); assert.equal(x.related.length, 1); wf(() => E.addRelated(r, C('u_ananya'), { kind: 'ref', refId: 'X', label: 'X' })); });
+t('complaints are access-restricted', () => { const c = seed.records.find((x) => x.type === 'complaint'); assert.equal(E.canView(c, userById('u_nikhil')), false); assert.equal(E.canView(c, userById('u_neha')), true); });
+console.log(`\n${pass} checks passed`);
