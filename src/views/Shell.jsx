@@ -3,7 +3,6 @@ import { LayoutDashboard, ListChecks, Files, Plus, Gauge, Clock, BarChart3, Scro
 import { USERS, ROLES } from '../data/people.js';
 import { Avatar, Input, Button } from '../ui.jsx';
 import { cx, fmtDate, fmtDateTime } from '../util.js';
-import { CUSTOMER } from '../data/config.js';
 import logo from '../../arizon-logo.jpeg';
 
 const NAV = [
@@ -108,7 +107,7 @@ export function Login({ onLogin }) {
   return (
     <div className="login">
       <div className="login-card">
-        <div className="row between wrap mb"><img src={logo} alt="Arizon" style={{ height: 52 }} /><span className="badge navy">Demonstration for {CUSTOMER}</span></div>
+        <div className="row between wrap mb"><img src={logo} alt="Arizon" style={{ height: 52 }} /></div>
         <h1>Arizon eQMS – End-to-End Workflow</h1>
         <p className="muted mt-s mb">Complaint · Deviation · CAPA · Change Control · Audit · Other QMS events — one configurable workflow from initiation to closure. Pick a user to sign in; switch roles any time from the top-right menu to see every role’s actions.</p>
         <div style={{ maxHeight: '50vh', overflow: 'auto', paddingRight: 4 }}>

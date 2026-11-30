@@ -1,5 +1,5 @@
 # Arizon eQMS – Prototype v1.0
-Clickable, role-based demonstration of the customer's **"eQMS – End to End Workflow"** (Complaint · Deviation · CAPA · Change Control · Audit · Other QMS events). Prepared for PharmNXT EkUse Pvt. Ltd. (customer name is a single constant in `src/data/config.js`).
+Clickable, role-based demonstration of the **Arizon eQMS – End-to-End Workflow** (Complaint · Deviation · CAPA · Change Control · Audit · Other QMS events).
 
 > Demonstration software – not validated. Data is stored locally (browser + `data/eqms-db.json` when run with `npm run dev`).
 

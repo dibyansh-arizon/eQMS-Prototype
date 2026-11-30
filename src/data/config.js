@@ -1,8 +1,6 @@
 // ---------------------------------------------------------------------------
-// Master data for the Arizon eQMS prototype – taken from the customer's
-// "Expected Flow chart for eQMS" (12-step end-to-end workflow).
+// Master data for the Arizon eQMS prototype (12-step end-to-end workflow).
 // ---------------------------------------------------------------------------
-export const CUSTOMER = 'PharmNXT EkUse Pvt. Ltd.'; // shown on the login screen only
 
 export const PRIORITIES = ['Low', 'Medium', 'High', 'Critical'];
 
