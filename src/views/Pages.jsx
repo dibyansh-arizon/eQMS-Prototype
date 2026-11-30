@@ -2,12 +2,15 @@ import React, { useMemo, useState } from 'react';
 import { Download, Search, Plus, Lock, ShieldAlert } from 'lucide-react';
 import * as E from '../engine.js';
 import { Badge, StatusBadge, PriorityBadge, Button, Card, PageHead, Empty, Input, Select, TASK_TONE } from '../ui.jsx';
-import { TYPES, TYPE_LIST, STAGES, S, T } from '../data/config.js';
+import { TYPES, TYPE_LIST, S, T } from '../data/config.js';
+import { Users } from 'lucide-react';
+import { P_TONE } from '../ui.jsx';
 import { userById, ROLES } from '../data/people.js';
 import { fmtDate, fmtDateTime, downloadCSV, daysFrom } from '../util.js';
 import { AuditTable } from './Record.jsx';
 
-const Mini = ({ r }) => { const c = E.stageOf(r); return <div className="mini-stage" title={`Stage ${c} of 8`}>{STAGES.map((s) => <i key={s.n} className={r.status === S.CLOSED || s.n < c ? 'on' : s.n === c ? 'cur' : ''} />)}</div>; };
+const Mini = ({ r }) => { const f = E.flow(r); const c = E.stageIdx(r); const term = E.isTerminal(r); return <div className="mini-stage" title={term ? r.status : `Stage ${c + 1} of ${f.length}: ${f[c]?.label}`}>{f.map((s, i) => <i key={s.key} className={(term && r.status === S.CLOSED) || i < c ? 'on' : i === c ? (term ? 'stop' : 'cur') : ''} />)}</div>; };
+const StageCell = ({ r }) => (E.isTerminal(r) ? <span className="small muted">{r.outcome || r.status}</span> : <span className="small">{E.stageDef(r).short || E.stageDef(r).label}</span>);
 const TypeBadge = ({ r }) => <Badge tone={TYPES[r.type].tone || 'navy'}>{TYPES[r.type].label}</Badge>;
 
 export function TaskTable({ tasks, open, limit }) {
@@ -16,20 +19,21 @@ export function TaskTable({ tasks, open, limit }) {
   return (
     <div className="table-wrap"><table className="t"><thead><tr><th>Record</th><th>Your task</th><th>Progress</th><th></th></tr></thead>
       <tbody>{list.map((t, i) => (
-        <tr key={i} className="click" onClick={() => open(t.rec.id, t.taskId ? 'actions' : undefined)}>
+        <tr key={i} className="click" onClick={() => open(t.rec.id, t.tab || (t.taskId ? 'actions' : undefined))}>
           <td><div className="cc-no">{t.rec.number}</div><div className="small muted">{TYPES[t.rec.type].label} · {t.rec.title}</div></td>
           <td><div className="strong">{t.title}</div><div className="small muted">{t.detail}</div>{t.urgency === 'overdue' && <Badge tone="red">Overdue</Badge>}{t.urgency === 'soon' && <Badge tone="orange">Due soon</Badge>}</td>
-          <td><Mini r={t.rec} /><div className="small muted mt-s">{t.rec.status}</div></td><td style={{ textAlign: 'right' }}><Button sm variant="primary">Open</Button></td></tr>))}</tbody></table></div>
+          <td><Mini r={t.rec} /><div className="small muted mt-s">{E.stageDef(t.rec)?.label}</div></td><td style={{ textAlign: 'right' }}><Button sm variant="primary">Open</Button></td></tr>))}</tbody></table></div>
   );
 }
 
 const HINT = {
-  initiator: 'Create QMS records, submit for review, revise when returned, plan/create actions and submit verified records for final QA closure.',
-  dept_head: 'Review records from your department (comment, recommend or return) and review extension requests from your team.',
-  employee: 'Work your assigned actions: update status, upload evidence, link records, submit for verification, request extensions.',
-  qa_designee: 'Verify completed actions (accept / reject) and monitor all records.',
-  qa_head: 'Formally approve or reject records, approve extension requests and perform final QA closure.',
-  management: 'Oversight of records, overdue actions and reports.', admin: 'Configure reminders, escalation and system settings.', auditor: 'Read-only inspection of records and the audit trail.',
+  initiator: 'Raise QMS events, answer clarification requests from assessing departments, consolidate change-control actions, record responses and submit verified records for QA closure.',
+  dept_head: 'Review / endorse records of your department, complete parallel impact assessments for your department, review investigation reports and your team’s extension requests.',
+  ra_head: 'Regulatory review of changes (filing / customer approval), regulatory impact assessments and department reviews.',
+  employee: 'Investigate when assigned, work your actions: update status, upload evidence, link records, submit for verification, request extensions; respond to audit observations.',
+  qa_designee: 'QA screening and classification, select assessing departments, resolve “not acceptable” assessments, verify actions, lead audits.',
+  qa_head: 'Approve (e-signature), resolve assessments, approve extensions, final QA closure, cancel / void with justification.',
+  management: 'Oversight of records, critical alerts, overdue actions and reports.', admin: 'Configure workflows, assessment departments, reminders, escalation and rules.', auditor: 'Read-only inspection of records and the audit trail.',
 };
 
 export function Dashboard({ ctx, records, tasks, open, go }) {
@@ -37,8 +41,9 @@ export function Dashboard({ ctx, records, tasks, open, go }) {
   const active = vis.filter((r) => r.status !== S.CLOSED);
   const odAll = vis.flatMap((r) => r.tasks.filter((t) => E.isOverdue(t, ctx.now)).map((t) => ({ r, t })));
   const extPend = vis.flatMap((r) => r.tasks.filter((t) => E.pendingExt(t)));
+  const pa = vis.filter((r) => !E.isTerminal(r) && E.stageDef(r).kind === 'parallel').flatMap((r) => E.parallelOf(r, r.stage).participants.filter((p) => !E.FINAL_P.includes(p.status)));
   const events = vis.flatMap((r) => r.history.map((h) => ({ ...h, number: r.number, rid: r.id }))).sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 8);
-  const byStage = STAGES.map((s) => ({ ...s, n2: active.filter((r) => E.stageOf(r) === s.n).length }));
+  const byStage = [S.DRAFT, S.RETURNED, S.UNDER_REVIEW, S.PENDING_APPROVAL, S.APPROVED, S.IN_PROGRESS, S.PENDING_VERIFICATION, S.VERIFIED, S.FINAL_QA_REVIEW].map((s, i) => ({ n: i + 1, name: s, n2: active.filter((r) => r.status === s).length }));
   const max = Math.max(1, ...byStage.map((s) => s.n2));
   const first = ctx.user.name.replace('Dr. ', '').split(' ')[0];
   return (
@@ -49,12 +54,12 @@ export function Dashboard({ ctx, records, tasks, open, go }) {
         <div className="card kpi"><div className="l">My tasks</div><div className="v">{tasks.length}</div><div className="s">waiting for you</div></div>
         <div className="card kpi"><div className="l">Open QMS records</div><div className="v">{active.length}</div><div className="s">across all types</div></div>
         <div className="card kpi"><div className="l">Overdue actions</div><div className="v" style={{ color: odAll.length ? 'var(--danger)' : undefined }}>{odAll.length}</div><div className="s">auto-escalated</div></div>
-        <div className="card kpi"><div className="l">Extensions in approval</div><div className="v">{extPend.length}</div><div className="s">Dept Head → QA Head</div></div>
+        <div className="card kpi click" onClick={() => go('/assessments')}><div className="l">Impact assessments open</div><div className="v">{pa.length}</div><div className="s">parallel, across departments</div></div>
       </div>
       <div className="grid g-main">
         <Card title="My tasks" sub="Everything waiting for your action" right={tasks.length > 6 && <Button sm variant="ghost" onClick={() => go('/tasks')}>View all</Button>} pad={false}><TaskTable tasks={tasks} open={open} limit={6} /></Card>
         <div className="col" style={{ gap: 16 }}>
-          <Card title="Workflow overview" sub="Open records by stage">{byStage.map((s) => <div key={s.n} style={{ marginBottom: 10 }}><div className="row between small"><span>{s.n}. {s.name}</span><b>{s.n2}</b></div><div className="bar"><i style={{ width: `${(s.n2 / max) * 100}%` }} /></div></div>)}</Card>
+          <Card title="Workflow overview" sub="Open records by lifecycle status">{byStage.filter((s) => s.n2).map((s) => <div key={s.n} style={{ marginBottom: 10 }}><div className="row between small"><span>{s.name}</span><b>{s.n2}</b></div><div className="bar"><i style={{ width: `${(s.n2 / max) * 100}%` }} /></div></div>)}</Card>
           <Card title="Recent activity">{events.map((e) => <div key={e.id} className="small" style={{ padding: '6px 0', borderBottom: '1px solid var(--line)', cursor: 'pointer' }} onClick={() => open(e.rid)}><b>{e.number}</b> · {e.activity}<div className="muted">{e.user} · {fmtDateTime(e.at)}</div></div>)}</Card>
         </div>
       </div>
@@ -67,18 +72,18 @@ export function Register({ records, ctx, open }) {
   const list = records.filter((r) => (ty === 'all' || r.type === ty) && (st === 'All' || r.status === st) && (!q || (r.number + r.title + r.initiatorName).toLowerCase().includes(q.toLowerCase())));
   return (
     <>
-      <PageHead title="QMS Records" sub="Complaint, Deviation, CAPA, Change Control, Audit and other QMS events" />
+      <PageHead title="QMS Records" sub="Deviation, CAPA, Change Control, Complaint, Audit and configurable QMS events – each on its own workflow template" />
       <div className="row wrap mb">{[{ key: 'all', label: 'All' }, ...TYPE_LIST].map((t) => <button key={t.key} className={`btn sm ${ty === t.key ? 'primary' : ''}`} onClick={() => setTy(t.key)}>{t.label} <span style={{ opacity: 0.7 }}>({t.key === 'all' ? records.length : records.filter((r) => r.type === t.key).length})</span></button>)}</div>
       <Card pad={false}>
         <div className="row wrap" style={{ padding: 14, borderBottom: '1px solid var(--line)' }}>
           <div className="grow" style={{ position: 'relative', minWidth: 240 }}><Search size={16} style={{ position: 'absolute', left: 10, top: 10, color: 'var(--muted)' }} /><Input style={{ paddingLeft: 32 }} placeholder="Search by number, title or initiator" value={q} onChange={(e) => setQ(e.target.value)} /></div>
           <Select style={{ width: 220 }} value={st} onChange={(e) => setSt(e.target.value)}><option>All</option>{Object.values(S).map((s) => <option key={s}>{s}</option>)}</Select>
         </div>
-        <div className="table-wrap"><table className="t"><thead><tr><th>Number</th><th>Title</th><th>Type</th><th>Priority</th><th>Progress</th><th>Status</th><th>Target</th><th>With</th></tr></thead>
+        <div className="table-wrap"><table className="t"><thead><tr><th>Number</th><th>Title</th><th>Type</th><th>Priority</th><th>Progress / stage</th><th>Status</th><th>Target</th><th>With</th></tr></thead>
           <tbody>{list.map((r) => { const ok = E.canView(r, ctx.user); const od = r.tasks.filter((t) => E.isOverdue(t, ctx.now)).length; return (
             <tr key={r.id} className="click" onClick={() => open(r.id)}>
-              <td className="cc-no">{r.number}</td><td style={{ maxWidth: 320 }}>{ok ? r.title : <span className="muted"><Lock size={12} /> Restricted record</span>}</td><td><TypeBadge r={r} /></td><td><PriorityBadge p={r.priority} /></td><td><Mini r={r} /></td>
-              <td><StatusBadge status={r.status} />{od > 0 && <div><Badge tone="red">{od} overdue</Badge></div>}</td><td>{fmtDate(r.targetDate)}</td><td className="small">{ok ? E.journeyOf(r, ctx.now).here.who : '—'}</td></tr>); })}</tbody></table></div>
+              <td className="cc-no">{r.number}</td><td style={{ maxWidth: 320 }}>{ok ? r.title : <span className="muted"><Lock size={12} /> Restricted record</span>}</td><td><TypeBadge r={r} /></td><td><PriorityBadge p={r.priority} /></td><td><Mini r={r} /><div className="mt-s"><StageCell r={r} /></div></td>
+              <td><StatusBadge status={r.status} />{od > 0 && <div><Badge tone="red">{od} overdue</Badge></div>}</td><td>{fmtDate(r.targetDate)}</td><td className="small" style={{ maxWidth: 240 }}>{ok ? E.journeyOf(r, ctx.now).here.who : '—'}</td></tr>); })}</tbody></table></div>
         {!list.length && <Empty>No records match the filters.</Empty>}
       </Card>
     </>
@@ -147,6 +152,30 @@ export function AuditPage({ records, admin }) {
     <>
       <PageHead title="Audit Trail" sub="Mandatory, time-stamped record of every activity across all QMS records (read-only)" right={<Button icon={Download} onClick={() => downloadCSV('audit-trail.csv', [['Date/time', 'Record', 'User', 'Activity', 'Prev', 'New', 'Comment'], ...ev.map((e) => [e.at, e.number, e.user, e.activity, e.prev, e.next, e.comment])])}>Export CSV</Button>} />
       <Card pad={false}><div style={{ padding: 14, borderBottom: '1px solid var(--line)' }}><Input placeholder="Filter by user, record or activity" value={q} onChange={(e) => setQ(e.target.value)} /></div><AuditTable rows={list} showRec /></Card>
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ parallel impact assessments across all records
+export function AssessmentsPage({ records, ctx, open }) {
+  const [f, setF] = useState('open');
+  const rows = records.filter((r) => E.canView(r, ctx.user)).flatMap((r) => E.flow(r).filter((s) => s.kind === 'parallel').flatMap((s) => E.parallelOf(r, s.key).participants.map((p) => ({ r, s, p, current: r.stage === s.key && !E.isTerminal(r) }))));
+  const today = E.isoDate(ctx.now);
+  const list = rows.filter(({ p, current }) => (f === 'open' ? current && !E.FINAL_P.includes(p.status) : f === 'mine' ? current && p.userId === ctx.user.id && p.status === 'Pending' : f === 'over' ? current && p.status === 'Pending' && p.due < today : true));
+  const groups = {};
+  list.forEach((x) => { (groups[x.r.id + x.s.key] ||= { r: x.r, s: x.s, items: [] }).items.push(x); });
+  const cnt = (k) => rows.filter(({ p, current }) => (k === 'open' ? current && !E.FINAL_P.includes(p.status) : k === 'mine' ? current && p.userId === ctx.user.id && p.status === 'Pending' : k === 'over' ? current && p.status === 'Pending' && p.due < today : true)).length;
+  return (
+    <>
+      <PageHead title="Impact Assessments" sub="Parallel departmental impact assessments and parallel investigations – every designated department works at the same time; the record moves on automatically when all are complete" />
+      <div className="row wrap mb">{[['open', 'Open'], ['mine', 'Waiting for me'], ['over', 'Overdue'], ['all', 'All (incl. completed)']].map(([k, l]) => <button key={k} className={`btn sm ${f === k ? 'primary' : ''}`} onClick={() => setF(k)}>{l} ({cnt(k)})</button>)}</div>
+      {!Object.keys(groups).length ? <Card><Empty>No assessments in this view.</Empty></Card> : <div className="col" style={{ gap: 14 }}>{Object.values(groups).map(({ r, s, items }) => {
+        const all = E.parallelOf(r, s.key).participants; const done = all.filter((p) => E.FINAL_P.includes(p.status)).length;
+        return (
+          <Card key={r.id + s.key} title={<span className="row"><Users size={16} /> <span className="cc-no">{r.number}</span> · {s.label}</span>} sub={r.title} right={<div className="row"><span className="small"><b>{done}/{all.length}</b> complete</span><Button sm variant="primary" onClick={() => open(r.id, 'assessments')}>Open board</Button></div>} pad={false}>
+            <table className="t"><thead><tr><th>Department / investigator</th><th>Assessor</th><th>Status</th><th>Decision</th><th>Due</th><th>Actions proposed</th></tr></thead><tbody>{items.map(({ p }) => <tr key={p.id} className="click" onClick={() => open(r.id, 'assessments')}><td className="strong">{p.label}</td><td>{userById(p.userId)?.name}</td><td><Badge tone={P_TONE[p.status]}>{p.status}</Badge>{p.round > 1 && <div className="small muted">round {p.round}</div>}</td><td className="small">{p.decision || '—'}{p.comment && <div className="muted">{p.comment}</div>}</td><td>{fmtDate(p.due)}{p.status === 'Pending' && p.due < today && <div><Badge tone="red">Overdue</Badge></div>}</td><td>{p.actions?.length || 0}</td></tr>)}</tbody></table>
+          </Card>);
+      })}</div>}
     </>
   );
 }

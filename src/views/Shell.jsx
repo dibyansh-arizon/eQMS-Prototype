@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { LayoutDashboard, ListChecks, Files, Plus, Gauge, Clock, BarChart3, ScrollText, Bell, Settings, ChevronDown, LogOut, Search, Mail, X, CalendarClock, BookOpen, ExternalLink } from 'lucide-react';
+import { LayoutDashboard, ListChecks, Files, Plus, Gauge, Clock, BarChart3, ScrollText, Bell, Settings, ChevronDown, LogOut, Search, Mail, X, CalendarClock, BookOpen, ExternalLink, Users } from 'lucide-react';
 import { USERS, ROLES } from '../data/people.js';
 import { Avatar, Input, Button } from '../ui.jsx';
 import { cx, fmtDate, fmtDateTime } from '../util.js';
@@ -9,10 +9,11 @@ const NAV = [
   ['dashboard', 'Dashboard', LayoutDashboard, '*'],
   ['tasks', 'My Tasks', ListChecks, '*'],
   ['records', 'QMS Records', Files, '*'],
-  ['create', 'Create QMS Record', Plus, ['initiator', 'dept_head', 'employee', 'qa_designee', 'qa_head', 'ops_head', 'ard_head', 'qcs_head', 'itr_head', 'ehs_head', 'ra_head']],
+  ['create', 'Create QMS Record', Plus, ['initiator', 'dept_head', 'employee', 'qa_designee', 'qa_head', 'ra_head']],
+  ['assessments', 'Impact Assessments', Users, '*'],
   ['actions', 'Action Tracker', Gauge, '*'],
   ['extensions', 'Extension Requests', Clock, '*'],
-  ['reports', 'Reports', BarChart3, ['qa_designee', 'qa_head', 'auditor', 'management', 'admin', 'dept_head', 'ops_head', 'ard_head', 'qcs_head', 'itr_head', 'ehs_head', 'ra_head']],
+  ['reports', 'Reports', BarChart3, ['qa_designee', 'qa_head', 'auditor', 'management', 'admin', 'dept_head', 'ra_head']],
   ['audit', 'Audit Trail', ScrollText, ['qa_designee', 'qa_head', 'auditor', 'admin', 'management']],
   ['notifications', 'Notifications & Email', Mail, '*'],
   ['admin', 'Administration', Settings, ['admin', 'qa_head', 'auditor', 'management']],
@@ -33,7 +34,7 @@ export function Sidebar({ page, go, roleId, taskCount, unread }) {
           </button>
         ))}
       </nav>
-      <div className="side-foot"><div><span className="dot" />Demonstration environment</div><div>Arizon eQMS · Prototype v1.0</div></div>
+      <div className="side-foot"><div><span className="dot" />Demonstration environment</div><div>Arizon eQMS · Prototype v2.0</div></div>
     </aside>
   );
 }
@@ -107,9 +108,9 @@ export function Login({ onLogin }) {
   return (
     <div className="login">
       <div className="login-card">
-        <div className="row between wrap mb"><img src={logo} alt="Arizon" style={{ height: 52 }} /></div>
-        <h1>Arizon eQMS – End-to-End Workflow</h1>
-        <p className="muted mt-s mb">Complaint · Deviation · CAPA · Change Control · Audit · Other QMS events — one configurable workflow from initiation to closure. Pick a user to sign in; switch roles any time from the top-right menu to see every role’s actions.</p>
+        <div className="row between wrap mb"><img src={logo} alt="Arizon" style={{ height: 52 }} /><span className="badge navy">Demonstration environment</span></div>
+        <h1>Arizon eQMS – Electronic Quality Management System</h1>
+        <p className="muted mt-s mb">Deviation · CAPA · Change Control · Complaint · Audit · configurable QMS events — one configurable workflow engine with parallel departmental impact assessment, task, extension and closure control. Pick a user to sign in; switch roles any time from the top-right menu to see every role’s actions.</p>
         <div style={{ maxHeight: '50vh', overflow: 'auto', paddingRight: 4 }}>
           {Object.entries(groups).map(([g, us]) => <div key={g} className="mb"><div className="section-t">{g}</div><div className="grid g3">{us.map((u) => <button key={u.id} className="persona" onClick={() => onLogin(u.id)}><Avatar name={u.name} /><div><div className="strong">{u.name}</div><div className="small muted">{ROLES[u.roleId].label}</div></div></button>)}</div></div>)}
         </div>

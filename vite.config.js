@@ -62,7 +62,7 @@ function eqmsFilePersistencePlugin() {
   };
 
   return {
-    name: 'ccms-file-persistence',
+    name: 'eqms-file-persistence',
     configureServer(server) {
       attachMiddleware(server.middlewares);
     },
